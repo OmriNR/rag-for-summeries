@@ -1,4 +1,5 @@
 import uuid
+import torch
 from sentence_transformers import SentenceTransformer
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
@@ -19,7 +20,10 @@ class NotesVectorStore:
             model_name: str = "BAAI/bge-m3"
     ):
         self.collection_name = collection_name
-        self.model = SentenceTransformer(model_name)
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.model = SentenceTransformer(model_name, device=device)
+        if device == "cuda":
+            self.model.half()
         self.client = QdrantClient(path=db_path)
         self._ensure_collection()
 
@@ -31,7 +35,7 @@ class NotesVectorStore:
                 vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE)
             )
 
-    def index_chunks(self, chunks: list[dict], batch_size: int = 32):
+    def index_chunks(self, chunks: list[dict], batch_size: int = 128):
         if not chunks:
             return
 
