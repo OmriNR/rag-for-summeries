@@ -1,16 +1,35 @@
-# This is a sample Python script.
+import os
 
-# Press Shift+F10 to execute it or replace it with your code.
-# Press Double Shift to search everywhere for classes, files, tool windows, actions, and settings.
-
-
-def print_hi(name):
-    # Use a breakpoint in the code line below to debug your script.
-    print(f'Hi, {name}')  # Press Ctrl+F8 to toggle the breakpoint.
+from llm.rag_pipeline import RAGPipeline
+from vector_indexing.sync import VaultSync
+from vector_indexing.vector_store import NotesVectorStore
 
 
-# Press the green button in the gutter to run the script.
-if __name__ == '__main__':
-    print_hi('PyCharm')
+def main():
+    store = NotesVectorStore()
+    vault = VaultSync(store, os.environ["VAULT_PATH"])
+    vault.sync()
+    vault.watch(interval=float(os.getenv("SYNC_INTERVAL", "10")))
 
-# See PyCharm help at https://www.jetbrains.com/help/pycharm/
+    rag = RAGPipeline(store)
+    print("Ready. Ask a question (Ctrl+D to quit).")
+    while True:
+        try:
+            question = input("\n> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not question:
+            continue
+        try:
+            result = rag.ask(question)
+            for token in result["stream"]:
+                print(token, end="", flush=True)
+            print()
+            for s in result["sources"]:
+                print(f"  - {s['source']} | {s['lecture']} > {s['subtopic']}")
+        except Exception as e:
+            print(f"Error: {e}")
+
+
+if __name__ == "__main__":
+    main()

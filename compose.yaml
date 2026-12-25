@@ -1,0 +1,34 @@
+services:
+  app:
+    build: .
+    gpus: all
+    stdin_open: true
+    tty: true
+    depends_on: [qdrant, llm]
+    environment:
+      VAULT_PATH: /vault
+      QDRANT_URL: http://qdrant:6333
+      LLM_URL: http://llm:8080/v1
+      SYNC_INTERVAL: "10"
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ${VAULT_PATH:?set VAULT_PATH in .env}:/vault:ro
+      - ${HOME}/.cache/huggingface:/root/.cache/huggingface:ro
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.1
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    gpus: all
+    command: >
+      -hf ggml-org/gemma-3-12b-it-GGUF:Q4_K_M --no-mmproj
+      --host 0.0.0.0 --port 8080 -ngl 99 -c 8192 -np 1
+    volumes:
+      - llm_models:/root/.cache
+
+volumes:
+  qdrant_data:
+  llm_models:

@@ -1,12 +1,13 @@
+import os
 from typing import Iterator
+
 from llama_cpp_py import LlamaSyncClient
 
+
 class LocalLLMClient:
-    def __init__(self,
-                 base_url: str = "http://localhost:8080/v1",
-                 temperature: float = 0.2,
-                 max_token: int = 1024):
-        self.options = {"temperature": temperature, "max_token": max_token}
+    def __init__(self, base_url: str | None = None, temperature: float = 0.2, max_tokens: int = 1024):
+        base_url = base_url or os.getenv("LLM_URL", "http://localhost:8080/v1")
+        self.options = {"temperature": temperature, "max_tokens": max_tokens}
         self.llm = LlamaSyncClient(openai_base_url=base_url, model="local")
 
     def stream(self, messages: list[dict]) -> Iterator[str]:

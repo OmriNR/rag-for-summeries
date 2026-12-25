@@ -1,4 +1,4 @@
-from vector_store import NotesVectorStore
+from vector_indexing.vector_store import NotesVectorStore
 
 
 def main():

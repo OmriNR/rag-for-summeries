@@ -1,36 +1,24 @@
+from llm.llm_client import LocalLLMClient
+from llm.prompt_builder import build_messages
 from vector_indexing.retriver import NotesRetriever
-from prompt_builder import build_messages
-from llm_client import LocalLLMClient
+from vector_indexing.vector_store import NotesVectorStore
+
+SOURCE_KEYS = ("course", "lecture", "subtopic", "type", "source")
+
 
 class RAGPipeline:
-    def __init__(self, model_path: str):
-        self.retriever = NotesRetriever()
-        self.llm = LocalLLMClient(model_path)
+    def __init__(self, store: NotesVectorStore):
+        self.retriever = NotesRetriever(store)
+        self.llm = LocalLLMClient()
 
-    def ask(self,
-            question: str,
-            top_k: int = 5,
-            stream: bool = True,
-            **filters) -> dict:
-        chunks = self.retriever.retrieve(query=question, top_k=top_k, **filters)
+    def ask(self, question: str, top_k: int = 5, **filters) -> dict:
+        """Return {"stream": iterator of answer tokens, "sources": list}."""
+        chunks = self.retriever.retrieve(question, top_k=top_k, **filters)
         if not chunks:
-            return {"answer": "לא נמצאו קטעים רלוונטיים בסיכומים.", "sources": []}
+            return {"stream": iter(["לא נמצאו קטעים רלוונטיים בסיכומים."]), "sources": []}
 
-        messages = build_messages(chunks)
         sources = [
-            {
-                "course": c.get("course"),
-                "lecture": c.get("lecture"),
-                "subtopic": c.get("subtopic"),
-                "type": c.get("type"),
-                "source": c.get("source"),
-                "score": c.get("rerank_score", c.get("score"))
-            }
+            {**{k: c.get(k) for k in SOURCE_KEYS}, "score": c.get("rerank_score")}
             for c in chunks
         ]
-
-        if stream:
-            return {"stream": self.llm.generate(messages=messages), "sources": sources}
-
-        answer = self.llm.generate(messages=messages)
-        return {"answer": answer, "sources": sources}
+        return {"stream": self.llm.stream(build_messages(question, chunks)), "sources": sources}
