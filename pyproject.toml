@@ -20,7 +20,7 @@ requires = ["uv_build>=0.12.7,<0.13.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = ["notes_parsing", "vector_indexing"]
+module-name = ["llm", "notes_parsing", "vector_indexing"]
 
 [[tool.uv.index]]
 name = "pytorch-cu132"

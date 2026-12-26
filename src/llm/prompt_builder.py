@@ -12,7 +12,7 @@ def format_chunk(chunk: dict, index: int) -> str:
     course = chunk.get('course', "Unknown")
     lecture = chunk.get('lecture', "Unknown")
     subtopic = chunk.get('subtopic', "Unknown")
-    block_type = chunk.get('block_type', "Unknown")
+    block_type = chunk.get('type', "Unknown")
     text = chunk.get('text', "").strip()
 
     header = f"[source {index} | course: {course} | lecture: {lecture} | subtopic: {subtopic} | type: {block_type}]"

@@ -1,3 +1,5 @@
+import os
+import threading
 import uuid
 
 import numpy as np
@@ -21,7 +23,7 @@ from qdrant_client.models import (
     VectorParams,
 )
 
-from reranker import NotesReranker
+from vector_indexing.reranker import NotesReranker
 
 DENSE = "dense"
 SPARSE = "sparse"
@@ -30,7 +32,7 @@ SPARSE = "sparse"
 class NotesVectorStore:
     def __init__(
             self,
-            db_path="./rag_db",
+            qdrant_url: str | None = None,
             collection_name: str = "degree_notes",
             model_name: str = "BAAI/bge-m3",
             reranker_model: str = "BAAI/bge-reranker-v2-m3",
@@ -53,7 +55,12 @@ class NotesVectorStore:
             self.sparse_linear.half()
         self.special_ids = set(self.model.tokenizer.all_special_ids)
 
-        self.client = QdrantClient(path=db_path)
+        # The sync thread and user queries share the model.
+        self._model_lock = threading.Lock()
+
+        self.client = QdrantClient(
+            location=qdrant_url or os.getenv("QDRANT_URL", "http://localhost:6333")
+        )
         self._ensure_collection()
 
     @property
@@ -94,7 +101,8 @@ class NotesVectorStore:
 
     def _encode_batch(self, texts: list[str]) -> tuple[np.ndarray, list[SparseVector]]:
         """One forward pass per text batch, yielding both the dense and the sparse vector."""
-        outs = self.model.encode(texts, batch_size=len(texts), output_value=None)
+        with self._model_lock:
+            outs = self.model.encode(texts, batch_size=len(texts), output_value=None)
         dense, sparse = [], []
         for out in outs:
             emb = out["sentence_embedding"].float()
@@ -112,10 +120,9 @@ class NotesVectorStore:
         that is fast for short chunks runs out of memory on the longest ones.
         """
         max_len = self.model.max_seq_length
-        lengths = [
-            min(len(ids), max_len)
-            for ids in self.model.tokenizer(texts, add_special_tokens=True)["input_ids"]
-        ]
+        with self._model_lock:
+            token_ids = self.model.tokenizer(texts, add_special_tokens=True)["input_ids"]
+        lengths = [min(len(ids), max_len) for ids in token_ids]
         order = sorted(range(len(texts)), key=lambda i: lengths[i], reverse=True)
 
         batches, current = [], []
@@ -135,7 +142,7 @@ class NotesVectorStore:
         dim = self.model.get_embedding_dimension()
         dense = np.zeros((len(texts), dim), dtype=np.float32)
         sparse: list[SparseVector | None] = [None] * len(texts)
-        for batch in tqdm(batches, desc="Embedding"):
+        for batch in tqdm(batches, desc="Embedding", disable=len(batches) < 5):
             batch_dense, batch_sparse = self._encode_batch([texts[i] for i in batch])
             dense[batch] = batch_dense
             for i, sv in zip(batch, batch_sparse):
@@ -168,7 +175,25 @@ class NotesVectorStore:
             )
 
         self.client.upsert(collection_name=self.collection_name, points=points)
-        print(f"Qdrant indexed {len(points)} points")
+
+    def indexed_files(self) -> dict[str, str]:
+        """Map every indexed source file to the content hash it was indexed from."""
+        files, offset = {}, None
+        while True:
+            points, offset = self.client.scroll(
+                collection_name=self.collection_name,
+                limit=1000,
+                offset=offset,
+                with_payload=["source", "file_hash"],
+            )
+            for p in points:
+                files[p.payload["source"]] = p.payload.get("file_hash", "")
+            if offset is None:
+                return files
+
+    def replace_source(self, source: str, chunks: list[dict]):
+        self.delete_by_source(source)
+        self.index_chunks(chunks)
 
     def delete_by_source(self, source: str):
         self.client.delete(
